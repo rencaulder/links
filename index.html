@@ -53,6 +53,15 @@
   .folder .icon { background: #ececf0; padding: 9px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 8px; }
   .folder .icon span { border-radius: 9px; overflow: hidden; background: #dcdce2; aspect-ratio: 1; }
   .folder .icon span img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .clothesline { --label-height: 17px; grid-auto-rows: calc(var(--tile) + 27px + var(--label-height));
+    background: linear-gradient(to bottom, transparent 6px, #b9b9bf 6px, #b9b9bf 8px, transparent 8px)
+      left top / 100% calc(var(--tile) + 27px + var(--label-height) + var(--gap-y)) repeat-y; }
+  .clothesline .folder { position: relative; padding-top: 18px; transform-origin: 50% 7px;
+    transform: rotate(var(--sway, 0deg)); }
+  .clothesline .folder::before { content: ""; position: absolute; top: 6px; left: calc(50% - 1px);
+    width: 2px; height: 14px; border-radius: 2px; background: #a5a5ac; }
+  .clothesline .folder::after { content: ""; position: absolute; top: 2px; left: calc(50% - 5px);
+    width: 10px; height: 7px; border-radius: 3px; background: #9999a1; }
 
   /* Open folder */
   .scrim { position: fixed; inset: 0; background: rgba(255,255,255,.55); backdrop-filter: blur(22px) saturate(1.2);
@@ -74,6 +83,7 @@
     .label { font-size: 11px; max-width: 76px; }
     .folder .icon { padding: 6px; gap: 4px; }
     .folder .icon span { border-radius: 4px; }
+    .clothesline { --label-height: 15px; }
     .panel { padding: 24px 12px; border-radius: 28px; }
     .sheet h2 { font-size: 22px; margin-bottom: 18px; }
     .item:hover .icon { transform: none; }
@@ -105,7 +115,47 @@ function linkTile(l, showFolder) {
 const desk = document.getElementById("desk"), search = document.getElementById("search"), noResults = document.getElementById("no-results");
 let links = [], groups = {}, folderNames = [];
 const fold = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const sway = new WeakMap();
+let swayFrame = 0, lastPointerX = null;
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+function animateSway() {
+  let moving = false;
+  desk.querySelectorAll(".folder").forEach(folder => {
+    const state = sway.get(folder);
+    if (!state) return;
+    state.speed = (state.speed - state.angle * .065) * .88;
+    state.angle = clamp(state.angle + state.speed, -8, 8);
+    if (Math.abs(state.angle) < .03 && Math.abs(state.speed) < .03) {
+      state.angle = state.speed = 0;
+    } else {
+      moving = true;
+    }
+    folder.style.setProperty("--sway", `${state.angle.toFixed(2)}deg`);
+  });
+  swayFrame = moving ? requestAnimationFrame(animateSway) : 0;
+}
+desk.addEventListener("pointermove", event => {
+  if (!desk.classList.contains("clothesline") || reducedMotion.matches || event.pointerType === "touch") return;
+  if (lastPointerX === null) { lastPointerX = event.clientX; return; }
+  const wind = clamp(event.clientX - lastPointerX, -24, 24);
+  lastPointerX = event.clientX;
+  if (Math.abs(wind) < 1) return;
+  desk.querySelectorAll(".folder").forEach(folder => {
+    const box = folder.getBoundingClientRect();
+    const distance = Math.hypot(event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2);
+    const nearby = Math.max(0, 1 - distance / 180);
+    if (!nearby) return;
+    const state = sway.get(folder) || {angle: 0, speed: 0};
+    state.speed = clamp(state.speed + wind * nearby * .045, -2, 2);
+    sway.set(folder, state);
+  });
+  if (!swayFrame) swayFrame = requestAnimationFrame(animateSway);
+});
+desk.addEventListener("pointerleave", () => { lastPointerX = null; });
 function showFolders() {
+  desk.classList.add("clothesline");
+  lastPointerX = null;
   desk.innerHTML = folderNames.map(n => `
     <button class="item folder" data-folder="${esc(n)}">
       <div class="icon">${groups[n].slice(0, 4).map(l => `<span><img src="${esc(l.image)}" alt="" loading="lazy"></span>`).join("")}</div>
@@ -124,6 +174,7 @@ function render() {
   const total = `${links.length} link${links.length === 1 ? "" : "s"}`;
   count.textContent = total;
   if (!words.length) return showFolders();
+  desk.classList.remove("clothesline");
   const hits = links.filter(l => {
     const hay = fold([l.name, l.site, l.url, l.folder, l.source?.title, l.source?.description, l.source?.author].join(" "));
     return words.every(w => hay.includes(w));

@@ -35,11 +35,23 @@ def test_visitors_can_browse_but_not_edit():
                 assert page.locator(".folder").count() == len(
                     {link["folder"] for link in links}
                 )
+                assert "linear-gradient" in page.locator("#desk").evaluate(
+                    "element => getComputedStyle(element).backgroundImage"
+                )
+                first_folder = page.locator(".folder").first.bounding_box()
+                assert first_folder is not None
+                page.mouse.move(first_folder["x"] - 40, first_folder["y"] + 50)
+                page.mouse.move(first_folder["x"] + 90, first_folder["y"] + 50, steps=10)
+                sway = page.locator(".folder").evaluate_all(
+                    "elements => elements.map(element => element.style.getPropertyValue('--sway'))"
+                )
+                assert any(value and abs(float(value.removesuffix("deg"))) > 0.1 for value in sway)
                 page.locator(".folder").first.click()
                 assert page.locator("#scrim.open .link").count() > 0
                 page.keyboard.press("Escape")
                 page.locator("#search").fill(links[0]["name"])
                 assert page.locator("#desk .link").count() > 0
+                assert "clothesline" not in page.locator("#desk").get_attribute("class")
                 assert page.locator("#submit-form").count() == 0
             finally:
                 browser.close()
